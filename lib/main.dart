@@ -1,0 +1,136 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'model/wellness_view_model.dart';
+import 'ui/design.dart';
+import 'ui/auth.dart';
+import 'ui/tracking.dart';
+import 'ui/secondary.dart';
+
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const BluewellApp());
+}
+
+class BluewellApp extends StatefulWidget {
+  const BluewellApp({super.key, this.viewModel});
+  final WellnessViewModel? viewModel;
+  @override
+  State<BluewellApp> createState() => _BluewellAppState();
+}
+
+class _BluewellAppState extends State<BluewellApp> {
+  late final WellnessViewModel vm = widget.viewModel ?? WellnessViewModel();
+  @override
+  void dispose() {
+    if (widget.viewModel == null) vm.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    title: 'Bluewell',
+    debugShowCheckedModeBanner: false,
+    theme: bluewellTheme(),
+    home: AnimatedBuilder(
+      animation: vm,
+      builder: (context, _) => _AppShell(vm: vm),
+    ),
+  );
+}
+
+class _AppShell extends StatelessWidget {
+  const _AppShell({required this.vm});
+  final WellnessViewModel vm;
+  Widget _screen() => switch (vm.screen) {
+    AppScreen.login => AccountScreen(vm, register: false),
+    AppScreen.register => AccountScreen(vm, register: true),
+    AppScreen.personal => PersonalScreen(vm),
+    AppScreen.welcome => WelcomeScreen(vm),
+    AppScreen.today => TodayScreen(vm),
+    AppScreen.water => WaterScreen(vm),
+    AppScreen.meals => MealsScreen(vm),
+    AppScreen.progress => ProgressScreen(vm),
+    AppScreen.profile => ProfileScreen(vm),
+    AppScreen.activity => ActivityScreen(vm),
+    AppScreen.logMeal => LogMealScreen(vm),
+    AppScreen.nearby => NearbyScreen(vm),
+    AppScreen.reminders => RemindersScreen(vm),
+    AppScreen.gender => GenderScreen(vm),
+    AppScreen.cycle => CycleScreen(vm),
+    AppScreen.logPeriod => LogPeriodScreen(vm),
+    AppScreen.sync => SyncScreen(vm),
+  };
+  @override
+  Widget build(BuildContext context) {
+    final cycle =
+        vm.screen == AppScreen.cycle || vm.screen == AppScreen.logPeriod;
+    final tabbed =
+        mainTabs.contains(vm.screen) ||
+        const [
+          AppScreen.activity,
+          AppScreen.logMeal,
+          AppScreen.nearby,
+          AppScreen.reminders,
+        ].contains(vm.screen);
+    final canExit =
+        !vm.canBack &&
+        (vm.screen == AppScreen.today || vm.screen == AppScreen.login);
+    return PopScope<Object?>(
+      canPop: canExit,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop && !canExit) vm.back();
+      },
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.dark.copyWith(
+          statusBarColor: Colors.transparent,
+          systemNavigationBarColor: const Color(0xFFE2E9FA),
+          systemNavigationBarIconBrightness: Brightness.dark,
+        ),
+        child: Scaffold(
+          body: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: cycle ? cycleBackground : background,
+            ),
+            child: SafeArea(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 560),
+                  child: Column(
+                    children: [
+                      Expanded(
+                        child: SingleChildScrollView(
+                          key: ValueKey(vm.screen),
+                          keyboardDismissBehavior:
+                              ScrollViewKeyboardDismissBehavior.onDrag,
+                          padding: const EdgeInsets.fromLTRB(22, 20, 22, 16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              _screen(),
+                              const SizedBox(height: 16),
+                              const CaptionText(
+                                'BLUEWELL · FRONT-END DEMO · SAMPLE DATA',
+                                size: 10,
+                                align: TextAlign.center,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      if (tabbed &&
+                          MediaQuery.viewInsetsOf(context).bottom == 0)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(6, 0, 6, 6),
+                          child: BluewellNav(vm),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
