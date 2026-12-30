@@ -13,7 +13,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     final vm = WellnessViewModel();
     addTearDown(vm.dispose);
-    await tester.pumpWidget(BluewellApp(viewModel: vm));
+    await tester.pumpWidget(BluewellApp(viewModel: vm, enableMapTiles: false));
     await tester.ensureVisible(find.byKey(const Key('login-submit')));
     await tester.tap(find.byKey(const Key('login-submit')));
     await tester.pumpAndSettle();
@@ -50,7 +50,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     final vm = WellnessViewModel();
     addTearDown(vm.dispose);
-    await tester.pumpWidget(BluewellApp(viewModel: vm));
+    await tester.pumpWidget(BluewellApp(viewModel: vm, enableMapTiles: false));
     vm.demoSignIn();
     vm.setGender('Woman');
     for (final screen in AppScreen.values) {
