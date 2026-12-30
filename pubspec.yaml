@@ -1,17 +1,25 @@
 name: bluewell
-description: Bluewell health and wellness mobile front-end, CSS3344 Group 16.
+description: Bluewell health and wellness mobile application, CSS3344 Group 16.
 publish_to: 'none'
 version: 0.1.0+1
+
 environment:
   sdk: '>=3.9.0 <4.0.0'
   flutter: '>=3.35.0'
+
 dependencies:
   flutter:
     sdk: flutter
+
   flutter_secure_storage: ^11.2.0
   supabase_flutter: ^2.18.6
+  flutter_map: ^8.4.0
+  geolocator: ^14.2.0
+  latlong2: ^0.10.1
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
+
 flutter:
   uses-material-design: true

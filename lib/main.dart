@@ -9,6 +9,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'data/services/secure_session_storage.dart';
 import 'data/services/auth_service.dart';
 import 'data/services/dashboard_service.dart';
+import 'ui/nearby_map.dart' as nearby_map;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -37,8 +38,10 @@ Future<void> main() async {
 }
 
 class BluewellApp extends StatefulWidget {
-  const BluewellApp({super.key, this.viewModel});
+  const BluewellApp({super.key, this.viewModel, this.enableMapTiles = true});
   final WellnessViewModel? viewModel;
+  final bool enableMapTiles;
+
   @override
   State<BluewellApp> createState() => _BluewellAppState();
 }
@@ -63,14 +66,18 @@ class _BluewellAppState extends State<BluewellApp> {
     theme: bluewellTheme(),
     home: AnimatedBuilder(
       animation: vm,
-      builder: (context, _) => _AppShell(vm: vm),
+      builder: (context, _) =>
+          _AppShell(vm: vm, enableMapTiles: widget.enableMapTiles),
     ),
   );
 }
 
 class _AppShell extends StatelessWidget {
-  const _AppShell({required this.vm});
+  const _AppShell({required this.vm, required this.enableMapTiles});
+
   final WellnessViewModel vm;
+  final bool enableMapTiles;
+
   Widget _screen() => switch (vm.screen) {
     AppScreen.login => AccountScreen(vm, register: false),
     AppScreen.register => AccountScreen(vm, register: true),
@@ -83,13 +90,17 @@ class _AppShell extends StatelessWidget {
     AppScreen.profile => ProfileScreen(vm),
     AppScreen.activity => ActivityScreen(vm),
     AppScreen.logMeal => LogMealScreen(vm),
-    AppScreen.nearby => NearbyScreen(vm),
+    AppScreen.nearby => nearby_map.NearbyScreen(
+      vm,
+      enableMapTiles: enableMapTiles,
+    ),
     AppScreen.reminders => RemindersScreen(vm),
     AppScreen.gender => GenderScreen(vm),
     AppScreen.cycle => CycleScreen(vm),
     AppScreen.logPeriod => LogPeriodScreen(vm),
     AppScreen.sync => SyncScreen(vm),
   };
+
   @override
   Widget build(BuildContext context) {
     final cycle =
@@ -105,6 +116,7 @@ class _AppShell extends StatelessWidget {
     final canExit =
         !vm.canBack &&
         (vm.screen == AppScreen.today || vm.screen == AppScreen.login);
+
     return PopScope<Object?>(
       canPop: canExit,
       onPopInvokedWithResult: (didPop, result) {

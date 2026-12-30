@@ -39,6 +39,8 @@ void main() {
     await tester.pumpWidget(BluewellApp(viewModel: vm));
 
     // Test empty email validation.
+    await tester.pumpWidget(BluewellApp(viewModel: vm, enableMapTiles: false));
+
     await tester.ensureVisible(find.byKey(const Key('login-submit')));
 
     await tester.tap(find.byKey(const Key('login-submit')));
@@ -120,9 +122,8 @@ void main() {
     final vm = WellnessViewModel();
 
     addTearDown(vm.dispose);
-
     await tester.pumpWidget(BluewellApp(viewModel: vm));
-
+    await tester.pumpWidget(BluewellApp(viewModel: vm, enableMapTiles: false));
     vm.demoSignIn();
     vm.setGender('Woman');
 
