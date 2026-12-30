@@ -5,9 +5,34 @@ import 'ui/design.dart';
 import 'ui/auth.dart';
 import 'ui/tracking.dart';
 import 'ui/secondary.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'data/services/secure_session_storage.dart';
+import 'data/services/auth_service.dart';
+import 'data/services/dashboard_service.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  debugPrint('Bluewell startup - new configuration');
+
+  const supabaseUrl = 'https://vihlpcwayggbbpbctjuk.supabase.co';
+
+  const supabaseKey = 'sb_publishable_nrW8NQnKTGjjBxsbH208pg_Z9UpM---';
+
+  await Supabase.initialize(
+    url: supabaseUrl,
+    publishableKey: supabaseKey,
+    authOptions: FlutterAuthClientOptions(
+      autoRefreshToken: true,
+      localStorage: SecureSessionStorage(
+        sessionKey: 'bluewell_session_${Uri.parse(supabaseUrl).host}',
+      ),
+      pkceAsyncStorage: SecurePkceStorage(),
+    ),
+  );
+
+  debugPrint('Supabase initialized successfully');
+
   runApp(const BluewellApp());
 }
 
@@ -19,7 +44,12 @@ class BluewellApp extends StatefulWidget {
 }
 
 class _BluewellAppState extends State<BluewellApp> {
-  late final WellnessViewModel vm = widget.viewModel ?? WellnessViewModel();
+  late final WellnessViewModel vm =
+      widget.viewModel ??
+      WellnessViewModel(
+        authService: AuthService(),
+        dashboardService: DashboardService(),
+      );
   @override
   void dispose() {
     if (widget.viewModel == null) vm.dispose();
@@ -108,8 +138,10 @@ class _AppShell extends StatelessWidget {
                             children: [
                               _screen(),
                               const SizedBox(height: 16),
-                              const CaptionText(
-                                'BLUEWELL · FRONT-END DEMO · SAMPLE DATA',
+                              CaptionText(
+                                vm.hasDashboardService
+                                    ? 'BLUEWELL · DEVELOPMENT BUILD'
+                                    : 'BLUEWELL · FRONT-END DEMO · SAMPLE DATA',
                                 size: 10,
                                 align: TextAlign.center,
                               ),

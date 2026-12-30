@@ -66,22 +66,34 @@ class TodayScreen extends StatelessWidget {
       ),
       const SizedBox(height: 16),
       Row(
-        children: List.generate(
-          7,
-          (i) => Expanded(
+        children: List.generate(7, (i) {
+          final date = vm.dashboardDisplayDate;
+
+          final monday = DateTime(
+            date.year,
+            date.month,
+            date.day - date.weekday + 1,
+          );
+
+          final day = DateTime(monday.year, monday.month, monday.day + i);
+
+          final selected =
+              day.year == date.year &&
+              day.month == date.month &&
+              day.day == date.day;
+
+          return Expanded(
             child: Padding(
               padding: EdgeInsets.only(right: i == 6 ? 0 : 5),
               child: Material(
-                color: i == 3 ? blue : whiteCard,
+                color: selected ? blue : whiteCard,
                 borderRadius: BorderRadius.circular(13),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(13),
                   onTap: () {
-                    if (i != 3)
-                      toast(
-                        context,
-                        'Only December 3 is available in this demo.',
-                      );
+                    if (!selected) {
+                      toast(context, 'Open Progress to view recorded history.');
+                    }
                   },
                   child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 9),
@@ -91,16 +103,16 @@ class TodayScreen extends StatelessWidget {
                           const ['M', 'T', 'W', 'T', 'F', 'S', 'S'][i],
                           style: TextStyle(
                             fontSize: 10,
-                            color: i == 3 ? Colors.white : muted,
+                            color: selected ? Colors.white : muted,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          '${i == 0 ? 30 : i}',
+                          '${day.day}',
                           style: TextStyle(
                             fontSize: 15,
-                            color: i == 3 ? Colors.white : ink,
+                            color: selected ? Colors.white : ink,
                             fontWeight: FontWeight.w800,
                           ),
                         ),
@@ -110,8 +122,8 @@ class TodayScreen extends StatelessWidget {
                 ),
               ),
             ),
-          ),
-        ),
+          );
+        }),
       ),
       const SizedBox(height: 16),
       Panel(
@@ -232,12 +244,32 @@ Future<void> editGoals(
   WellnessViewModel vm, {
   bool waterOnly = false,
 }) async {
+  if (vm.goalsBusy || vm.dashboardBusy) {
+    toast(context, 'Please wait for the current operation to finish.');
+    return;
+  }
+
   final values = await showDialog<List<int>>(
     context: context,
     builder: (ctx) => _GoalsDialog(vm: vm, waterOnly: waterOnly),
   );
-  if (values != null) {
-    vm.setGoals(water: values[0], calories: values[1], steps: values[2]);
+
+  if (values == null || !context.mounted) {
+    return;
+  }
+
+  final success = await vm.saveGoals(
+    water: values[0],
+    calories: values[1],
+    steps: values[2],
+  );
+
+  if (!context.mounted) return;
+
+  if (success) {
+    toast(context, 'Daily goals saved successfully.');
+  } else {
+    toast(context, vm.goalsError ?? 'Unable to save daily goals.');
   }
 }
 
@@ -883,7 +915,35 @@ class _ProgressScreenState extends State<ProgressScreen> {
       TrendMetric.calories => vm.calorieGoal.toDouble(),
       TrendMetric.heart => null,
     };
-    final avg = vm.average(metric, month);
+    final live = vm.hasDashboardService;
+
+    final double? avg = live
+        ? vm.historyAverage(metric, month)
+        : vm.average(metric, month);
+
+    final List<double?> chartValues = live
+        ? vm.historySeries(metric, month)
+        : vm.series(metric, month);
+
+    final List<String> chartLabels = live
+        ? vm.historyLabels(month)
+        : month
+        ? const ['W1', 'W2', 'W3', 'W4']
+        : const ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+
+    String otherAverage(TrendMetric item) {
+      final value = live
+          ? vm.historyAverage(item, month)
+          : vm.average(item, month);
+
+      if (value == null) return '—';
+
+      return item == TrendMetric.water
+          ? '${value.toStringAsFixed(2)} L'
+          : '${comma(value.round())} '
+                '${item == TrendMetric.calories ? 'kcal' : 'bpm'}';
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -892,6 +952,18 @@ class _ProgressScreenState extends State<ProgressScreen> {
           title: 'Progress',
           subtitle: 'See how your habits change over time.',
         ),
+        if (live && vm.historyBusy) ...[
+          const SizedBox(height: 12),
+          const LinearProgressIndicator(),
+        ],
+
+        if (live && vm.historyError != null) ...[
+          const SizedBox(height: 12),
+
+          CaptionText(vm.historyError!, color: Colors.red),
+
+          FullButton('Retry', () => vm.loadHistory(), secondary: true),
+        ],
         const SizedBox(height: 16),
         Panel(
           color: pale,
@@ -922,7 +994,9 @@ class _ProgressScreenState extends State<ProgressScreen> {
           children: [
             Expanded(
               child: Text(
-                month ? 'Last four sample weeks' : 'Nov 30 – Dec 6',
+                live
+                    ? (month ? 'Last 28 days' : 'Last 7 days')
+                    : (month ? 'Last four sample weeks' : 'Nov 30 – Dec 6'),
                 style: const TextStyle(fontWeight: FontWeight.w800),
               ),
             ),
@@ -958,7 +1032,9 @@ class _ProgressScreenState extends State<ProgressScreen> {
                 spacing: 8,
                 children: [
                   Text(
-                    metric == TrendMetric.water
+                    avg == null
+                        ? '—'
+                        : metric == TrendMetric.water
                         ? avg.toStringAsFixed(2)
                         : comma(avg.round()),
                     style: const TextStyle(
@@ -972,10 +1048,8 @@ class _ProgressScreenState extends State<ProgressScreen> {
               ),
               const SizedBox(height: 14),
               BarChart(
-                values: vm.series(metric, month),
-                labels: month
-                    ? const ['W1', 'W2', 'W3', 'W4']
-                    : const ['M', 'T', 'W', 'T', 'F', 'S', 'S'],
+                values: chartValues,
+                labels: chartLabels,
                 target: target,
                 unit: metric == TrendMetric.water
                     ? 'L'
@@ -990,7 +1064,13 @@ class _ProgressScreenState extends State<ProgressScreen> {
                 ),
               ],
               const SizedBox(height: 7),
-              const CaptionText('Historical values are sample data.'),
+              CaptionText(
+                live
+                    ? avg == null
+                          ? 'No recorded values for this period.'
+                          : 'Averages are based on recorded days.'
+                    : 'Historical values are sample data.',
+              ),
             ],
           ),
         ),
@@ -1019,9 +1099,7 @@ class _ProgressScreenState extends State<ProgressScreen> {
                       : 'Heart rate',
                   subtitle: 'Daily average',
                   trailing: Text(
-                    m == TrendMetric.water
-                        ? '${vm.average(m, month).toStringAsFixed(2)} L'
-                        : '${comma(vm.average(m, month).round())} ${m == TrendMetric.calories ? 'kcal' : 'bpm'}',
+                    otherAverage(m),
                     style: const TextStyle(
                       fontWeight: FontWeight.w700,
                       fontSize: 12,
@@ -1044,14 +1122,16 @@ class BarChart extends StatelessWidget {
     required this.unit,
     this.target,
   });
-  final List<double> values;
+
+  final List<double?> values;
   final List<String> labels;
   final String unit;
   final double? target;
+
   @override
   Widget build(BuildContext context) => Semantics(
     label:
-        'Sample chart: ${values.map((x) => x.toStringAsFixed(1)).join(', ')} $unit',
+        'Chart: ${values.map((value) => value?.toStringAsFixed(1) ?? 'Not recorded').join(', ')} $unit',
     child: SizedBox(
       height: 150,
       width: double.infinity,
@@ -1062,34 +1142,60 @@ class BarChart extends StatelessWidget {
 
 class _Bars extends CustomPainter {
   _Bars(this.values, this.labels, this.target, this.unit);
-  final List<double> values;
+
+  final List<double?> values;
   final List<String> labels;
   final double? target;
   final String unit;
-  void label(Canvas c, String text, double x, double y) {
-    final p = TextPainter(
+
+  void label(
+    Canvas canvas,
+    String text,
+    double x,
+    double y, {
+    bool centered = false,
+  }) {
+    final painter = TextPainter(
       text: TextSpan(
         text: text,
         style: const TextStyle(color: muted, fontSize: 10),
       ),
       textDirection: TextDirection.ltr,
     )..layout();
-    p.paint(c, Offset(x, y));
+
+    painter.paint(canvas, Offset(centered ? x - painter.width / 2 : x, y));
   }
 
   @override
   void paint(Canvas canvas, Size size) {
     const left = 40.0;
+
     final w = size.width - left - 5;
     final h = size.height - 28;
-    final maxValue = math.max(values.reduce(math.max), target ?? 0) * 1.15;
+
+    if (labels.isEmpty || w <= 0 || h <= 0) return;
+
+    final recordedValues = values.whereType<double>();
+
+    final highest = recordedValues.fold<double>(
+      0.0,
+      (maximum, value) => math.max(maximum, value),
+    );
+
+    final maxValue = math.max(highest, target ?? 0.0) * 1.15;
+
     final scale = math.max(maxValue, 1.0);
+
     final grid = Paint()
       ..color = const Color(0xFFDDE6F1)
       ..strokeWidth = 1;
+
+    // Chart grid and vertical scale.
     for (var j = 0; j < 3; j++) {
       final y = h * j / 2;
+
       canvas.drawLine(Offset(left, y), Offset(size.width, y), grid);
+
       label(
         canvas,
         (scale * (1 - j / 2)).toStringAsFixed(unit == 'L' ? 1 : 0),
@@ -1097,33 +1203,44 @@ class _Bars extends CustomPainter {
         y - 4,
       );
     }
+
     final bw = w / labels.length;
+
+    // Draw bars for available records only.
     for (var i = 0; i < labels.length; i++) {
       final x = left + bw * i + bw * .17;
-      final available = i < values.length;
-      final bh = available ? values[i] / scale * h : 0.0;
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(x, h - bh, bw * .66, math.max(1, bh).toDouble()),
-          const Radius.circular(4),
-        ),
-        Paint()
-          ..color = available
-              ? (i == values.length - 1 ? blue : const Color(0xFF94B7F9))
-              : const Color(0xFFDDE6F1),
-      );
-      label(canvas, labels[i], x + bw * .16, h + 7);
+
+      final value = i < values.length ? values[i] : null;
+
+      if (value != null) {
+        final bh = value / scale * h;
+
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromLTWH(x, h - bh, bw * .66, math.max(1.0, bh)),
+            const Radius.circular(4),
+          ),
+          Paint()
+            ..color = i == values.length - 1 ? blue : const Color(0xFF94B7F9),
+        );
+      }
+
+      label(canvas, labels[i], left + bw * (i + .5), h + 7, centered: true);
     }
+
+    // Draw the dashed goal line.
     if (target != null) {
       final y = h - target! / scale * h;
-      final p = Paint()
+
+      final paint = Paint()
         ..color = blueDark
         ..strokeWidth = 1;
+
       for (double x = left; x < size.width; x += 7) {
         canvas.drawLine(
           Offset(x, y),
           Offset(math.min(x + 3, size.width), y),
-          p,
+          paint,
         );
       }
     }

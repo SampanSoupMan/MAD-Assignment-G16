@@ -88,12 +88,14 @@ void main() {
     vm.back();
     expect(vm.screen, AppScreen.profile);
   });
-  test('logout resets demo session and discards private entries', () {
+  test('logout resets demo session and discards private entries', () async {
     vm.demoSignIn();
     vm.addWater(500);
     vm.setGender('Woman');
     vm.toggleOffline();
-    vm.logout();
+
+    await vm.logout();
+
     expect(vm.screen, AppScreen.login);
     expect(vm.waterMl, 1250);
     expect(vm.showCycle, false);

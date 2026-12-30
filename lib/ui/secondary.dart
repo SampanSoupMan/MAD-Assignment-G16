@@ -789,7 +789,7 @@ class ProfileScreen extends StatelessWidget {
                 onTap: () => infoDialog(
                   context,
                   'Privacy & data',
-                  'Bluewell is a front-end demo. Entries are held only in memory and are reset on logout or restart. No credentials, health records or photos are sent. The production backend must implement consent, secure storage and deletion.',
+                  'Account authentication and profile retrieval use Supabase. Wellness records are still stored in memory during development. Please use fictional wellness data.',
                   icon: Icons.lock_outline,
                 ),
               ),
@@ -1292,7 +1292,7 @@ class SyncScreen extends StatelessWidget {
             ],
           ),
         );
-        if (yes == true) vm.logout();
+        if (yes == true) await vm.logout();
       }, secondary: true),
     ],
   );

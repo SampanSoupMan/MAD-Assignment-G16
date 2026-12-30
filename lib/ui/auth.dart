@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../model/wellness_view_model.dart';
 import 'design.dart';
+import 'package:flutter/services.dart';
 
 class BrandHero extends StatelessWidget {
   const BrandHero({super.key, required this.tagline, this.big = false});
@@ -105,14 +106,62 @@ class _AccountScreenState extends State<AccountScreen> {
     super.dispose();
   }
 
-  void submit() {
-    if (!_form.currentState!.validate()) return;
+  Future<void> _openPasswordRecovery() async {
+    if (widget.vm.authBusy) return;
+
     FocusScope.of(context).unfocus();
-    if (widget.register) {
-      widget.vm.startRegistration(_name.text);
-    } else {
-      widget.vm.demoSignIn();
+
+    widget.vm.clearRecoveryError();
+
+    final success = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => PasswordRecoveryDialog(
+        vm: widget.vm,
+        initialEmail: _email.text.trim(),
+      ),
+    );
+
+    if (!mounted) return;
+
+    if (success == true) {
+      _pass.clear();
+
+      await infoDialog(
+        context,
+        'Password updated',
+        'Your password has been reset successfully. '
+            'Log in using your new password.',
+        icon: Icons.check_circle_outline,
+      );
     }
+  }
+
+  Future<void> submit() async {
+    if (widget.vm.authBusy) return;
+    if (!_form.currentState!.validate()) return;
+
+    FocusScope.of(context).unfocus();
+
+    if (widget.register) {
+      final success = await widget.vm.registerAccount(
+        fullName: _name.text,
+        email: _email.text,
+        password: _pass.text,
+      );
+
+      if (!mounted || !success) return;
+
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => VerificationCodeDialog(vm: widget.vm),
+      );
+
+      return;
+    }
+
+    await widget.vm.login(email: _email.text, password: _pass.text);
   }
 
   @override
@@ -209,20 +258,23 @@ class _AccountScreenState extends State<AccountScreen> {
         ] else
           Align(
             alignment: Alignment.centerRight,
-            child: LinkButton(
-              'Forgot password?',
-              () => infoDialog(
-                context,
-                'Reset your password',
-                'Demo only. No reset email is sent.',
-                icon: Icons.notifications_none,
-              ),
-            ),
+            child: LinkButton('Forgot password?', _openPasswordRecovery),
           ),
         const SizedBox(height: 16),
+        if (widget.vm.authError != null) ...[
+          Text(
+            widget.vm.authError!,
+            key: const Key('auth-error'),
+            style: const TextStyle(color: Colors.red, fontSize: 13),
+          ),
+          const SizedBox(height: 12),
+        ],
+
         FullButton(
-          widget.register ? 'Continue' : 'Log in',
-          submit,
+          widget.vm.authBusy
+              ? (widget.register ? 'Creating account...' : 'Logging in...')
+              : (widget.register ? 'Continue' : 'Log in'),
+          widget.vm.authBusy ? null : submit,
           key: const Key('login-submit'),
         ),
         const SizedBox(height: 10),
@@ -233,12 +285,13 @@ class _AccountScreenState extends State<AccountScreen> {
             CaptionText(
               widget.register ? 'Already have an account?' : 'New to Bluewell?',
             ),
-            LinkButton(
-              widget.register ? 'Log in' : 'Sign up',
-              () => widget.vm.go(
-                widget.register ? AppScreen.login : AppScreen.register,
-              ),
-            ),
+            LinkButton(widget.register ? 'Log in' : 'Sign up', () {
+              if (!widget.vm.authBusy) {
+                widget.vm.go(
+                  widget.register ? AppScreen.login : AppScreen.register,
+                );
+              }
+            }),
           ],
         ),
         if (widget.register)
@@ -249,7 +302,7 @@ class _AccountScreenState extends State<AccountScreen> {
           ),
         const SizedBox(height: 14),
         const CaptionText(
-          'Front-end demo: use fictional details only. No account is created and no credentials are sent.',
+          'Authentication uses Supabase. Use fictional wellness data while development is ongoing.',
           align: TextAlign.center,
         ),
       ],
@@ -264,11 +317,15 @@ class PersonalFields extends StatefulWidget {
     required this.onSave,
     required this.button,
     this.edit = false,
+    this.busy = false,
+    this.errorMessage,
   });
   final HealthProfile initial;
   final ValueChanged<HealthProfile> onSave;
   final String button;
   final bool edit;
+  final bool busy;
+  final String? errorMessage;
   @override
   State<PersonalFields> createState() => _PersonalFieldsState();
 }
@@ -323,6 +380,7 @@ class _PersonalFieldsState extends State<PersonalFields> {
   }
 
   void _save() {
+    if (widget.busy) return;
     if (!_key.currentState!.validate()) return;
     FocusScope.of(context).unfocus();
     widget.onSave(
@@ -463,7 +521,18 @@ class _PersonalFieldsState extends State<PersonalFields> {
             ),
           ),
           const SizedBox(height: 16),
-          FullButton(widget.button, _save),
+          if (widget.errorMessage != null) ...[
+            Text(
+              widget.errorMessage!,
+              style: const TextStyle(color: Colors.red, fontSize: 13),
+            ),
+            const SizedBox(height: 12),
+          ],
+
+          FullButton(
+            widget.busy ? 'Saving...' : widget.button,
+            widget.busy ? null : _save,
+          ),
         ],
       ),
     );
@@ -472,50 +541,46 @@ class _PersonalFieldsState extends State<PersonalFields> {
 
 class PersonalScreen extends StatelessWidget {
   const PersonalScreen(this.vm, {super.key});
+
   final WellnessViewModel vm;
+
   @override
   Widget build(BuildContext context) {
-    final name = vm.registrationName.isEmpty
-        ? 'Alex Morgan'
-        : vm.registrationName;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const BrandHero(tagline: 'Make it yours.'),
+
         const SizedBox(height: 16),
+
         const AccountSteps(2),
+
         const SizedBox(height: 16),
+
         Header(
           kicker: 'Your account',
           title: 'Personal details',
           subtitle:
-              'Add what you’re comfortable sharing. You can update it later in your profile.',
+              'Add what you’re comfortable sharing. '
+              'You can update it later in your profile.',
           back: vm.back,
         ),
+
         const SizedBox(height: 16),
+
         PersonalFields(
-          initial: HealthProfile(
-            name: name,
-            height: null,
-            weight: null,
-            activity: 'Not specified',
-            goal: 'Not specified',
-          ),
+          initial: vm.profile,
           onSave: vm.finishRegistration,
           button: 'Finish setup',
+          busy: vm.authBusy,
+          errorMessage: vm.authError,
         ),
-        LinkButton(
-          'Skip for now',
-          () => vm.finishRegistration(
-            HealthProfile(
-              name: name,
-              height: null,
-              weight: null,
-              activity: 'Not specified',
-              goal: 'Not specified',
-            ),
-          ),
-        ),
+
+        LinkButton('Skip for now', () {
+          if (!vm.authBusy) {
+            vm.skipRegistrationDetails();
+          }
+        }),
       ],
     );
   }
@@ -547,7 +612,7 @@ class WelcomeScreen extends StatelessWidget {
               ),
             ],
           ),
-          CaptionText('Demo signed in', color: Color(0xFF24784F)),
+          CaptionText('Signed in', color: Color(0xFF24784F)),
         ],
       ),
       const SizedBox(height: 24),
@@ -600,4 +665,439 @@ class WelcomeScreen extends StatelessWidget {
       ),
     ],
   );
+}
+
+class VerificationCodeDialog extends StatefulWidget {
+  const VerificationCodeDialog({super.key, required this.vm});
+
+  final WellnessViewModel vm;
+
+  @override
+  State<VerificationCodeDialog> createState() => _VerificationCodeDialogState();
+}
+
+class _VerificationCodeDialogState extends State<VerificationCodeDialog> {
+  final TextEditingController _code = TextEditingController();
+
+  bool _busy = false;
+  String? _error;
+  String? _notice;
+
+  @override
+  void dispose() {
+    _code.dispose();
+    super.dispose();
+  }
+
+  // Verify the entered code.
+  Future<void> verifyCode() async {
+    if (_busy) return;
+
+    final code = _code.text.trim();
+
+    if (!RegExp(r'^\d{6}$').hasMatch(code)) {
+      setState(() {
+        _error = 'Enter a valid six-digit code.';
+      });
+      return;
+    }
+
+    setState(() {
+      _busy = true;
+      _error = null;
+      _notice = null;
+    });
+
+    final success = await widget.vm.verifyRegistration(code);
+
+    if (!mounted) return;
+
+    if (success) {
+      Navigator.of(context).pop();
+      return;
+    }
+
+    setState(() {
+      _busy = false;
+      _error = widget.vm.authError ?? 'Verification failed.';
+    });
+  }
+
+  // Request a new verification code.
+  Future<void> resendCode() async {
+    if (_busy) return;
+
+    setState(() {
+      _busy = true;
+      _error = null;
+      _notice = null;
+    });
+
+    final success = await widget.vm.resendRegistrationCode();
+
+    if (!mounted) return;
+
+    setState(() {
+      _busy = false;
+
+      if (success) {
+        _notice = 'A new verification code has been requested.';
+        _code.clear();
+      } else {
+        _error = widget.vm.authError ?? 'Unable to resend the code.';
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: !_busy,
+      child: AlertDialog(
+        title: const Text('Verify your email'),
+        icon: const Icon(
+          Icons.mark_email_unread_outlined,
+          color: blueDark,
+          size: 40,
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const CaptionText(
+                'Enter the six-digit verification code '
+                'sent to your email address.',
+              ),
+              const SizedBox(height: 16),
+
+              TextField(
+                controller: _code,
+                enabled: !_busy,
+                keyboardType: TextInputType.number,
+                autofillHints: const [AutofillHints.oneTimeCode],
+                maxLength: 6,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 24, letterSpacing: 6),
+                decoration: const InputDecoration(
+                  hintText: '000000',
+                  labelText: 'Verification code',
+                ),
+              ),
+
+              if (_error != null)
+                Text(
+                  _error!,
+                  style: const TextStyle(color: Colors.red, fontSize: 13),
+                ),
+
+              if (_notice != null)
+                Text(
+                  _notice!,
+                  style: const TextStyle(color: Colors.green, fontSize: 13),
+                ),
+
+              const SizedBox(height: 12),
+
+              FullButton(
+                _busy ? 'Please wait...' : 'Verify email',
+                _busy ? null : verifyCode,
+              ),
+
+              TextButton(
+                onPressed: _busy ? null : resendCode,
+                child: const Text('Resend code'),
+              ),
+
+              TextButton(
+                onPressed: _busy ? null : () => Navigator.of(context).pop(),
+                child: const Text('Cancel'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class PasswordRecoveryDialog extends StatefulWidget {
+  const PasswordRecoveryDialog({
+    super.key,
+    required this.vm,
+    this.initialEmail = '',
+  });
+
+  final WellnessViewModel vm;
+  final String initialEmail;
+
+  @override
+  State<PasswordRecoveryDialog> createState() => _PasswordRecoveryDialogState();
+}
+
+class _PasswordRecoveryDialogState extends State<PasswordRecoveryDialog> {
+  final _form = GlobalKey<FormState>();
+
+  late final TextEditingController _email;
+  final _code = TextEditingController();
+  final _password = TextEditingController();
+  final _confirmPassword = TextEditingController();
+
+  bool _codeSent = false;
+  bool _hidePassword = true;
+
+  @override
+  void initState() {
+    super.initState();
+
+    _email = TextEditingController(text: widget.initialEmail);
+  }
+
+  @override
+  void dispose() {
+    _email.dispose();
+    _code.dispose();
+    _password.dispose();
+    _confirmPassword.dispose();
+
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (widget.vm.recoveryBusy) return;
+
+    if (!_form.currentState!.validate()) return;
+
+    FocusScope.of(context).unfocus();
+
+    if (!_codeSent) {
+      final success = await widget.vm.requestPasswordReset(
+        email: _email.text.trim(),
+      );
+
+      if (!mounted) return;
+
+      if (success) {
+        setState(() {
+          _codeSent = true;
+        });
+      }
+    } else {
+      final success = await widget.vm.resetPasswordWithCode(
+        email: _email.text.trim(),
+        code: _code.text.trim(),
+        newPassword: _password.text,
+      );
+
+      if (!mounted) return;
+
+      if (success) {
+        Navigator.of(context).pop(true);
+      }
+    }
+  }
+
+  Future<void> _resendCode() async {
+    if (widget.vm.recoveryBusy) return;
+
+    FocusScope.of(context).unfocus();
+
+    final success = await widget.vm.requestPasswordReset(
+      email: _email.text.trim(),
+    );
+
+    if (!mounted) return;
+
+    if (success) {
+      _code.clear();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: widget.vm,
+      builder: (context, child) {
+        final busy = widget.vm.recoveryBusy;
+        final error = widget.vm.recoveryError;
+
+        return PopScope(
+          canPop: !busy,
+          child: AlertDialog(
+            backgroundColor: const Color(0xFFF4F8FC),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(24),
+            ),
+            icon: const Icon(
+              Icons.lock_reset_outlined,
+              color: blueDark,
+              size: 32,
+            ),
+            title: Text(
+              _codeSent ? 'Create a new password' : 'Reset your password',
+              style: const TextStyle(color: ink, fontWeight: FontWeight.w800),
+            ),
+            content: SingleChildScrollView(
+              child: Form(
+                key: _form,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (!_codeSent) ...[
+                      const CaptionText(
+                        'Enter your registered email address '
+                        'to receive a verification code.',
+                      ),
+                      const SizedBox(height: 16),
+                      FieldLabel(
+                        'Email address',
+                        TextFormField(
+                          controller: _email,
+                          enabled: !busy,
+                          keyboardType: TextInputType.emailAddress,
+                          autocorrect: false,
+                          decoration: const InputDecoration(
+                            hintText: 'you@example.com',
+                          ),
+                          validator: (value) {
+                            final email = value?.trim() ?? '';
+
+                            if (!RegExp(
+                              r'^[^\s@]+@[^\s@]+\.[^\s@]+$',
+                            ).hasMatch(email)) {
+                              return 'Enter a valid email address';
+                            }
+
+                            return null;
+                          },
+                        ),
+                      ),
+                    ] else ...[
+                      CaptionText(
+                        'If an account exists for '
+                        '${_email.text.trim()}, a six-digit '
+                        'verification code will be sent.',
+                      ),
+                      const SizedBox(height: 16),
+
+                      FieldLabel(
+                        'Verification code',
+                        TextFormField(
+                          controller: _code,
+                          enabled: !busy,
+                          keyboardType: TextInputType.number,
+                          maxLength: 6,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                          ],
+                          decoration: const InputDecoration(hintText: '000000'),
+                          validator: (value) {
+                            if (!RegExp(
+                              r'^\d{6}$',
+                            ).hasMatch(value?.trim() ?? '')) {
+                              return 'Enter the six-digit code';
+                            }
+
+                            return null;
+                          },
+                        ),
+                      ),
+
+                      const SizedBox(height: 12),
+
+                      FieldLabel(
+                        'New password',
+                        TextFormField(
+                          controller: _password,
+                          enabled: !busy,
+                          obscureText: _hidePassword,
+                          autocorrect: false,
+                          enableSuggestions: false,
+                          decoration: InputDecoration(
+                            hintText: 'Enter new password',
+                            suffixIcon: IconButton(
+                              onPressed: busy
+                                  ? null
+                                  : () {
+                                      setState(() {
+                                        _hidePassword = !_hidePassword;
+                                      });
+                                    },
+                              icon: Icon(
+                                _hidePassword
+                                    ? Icons.visibility_outlined
+                                    : Icons.visibility_off_outlined,
+                              ),
+                            ),
+                          ),
+                          validator: (value) {
+                            if ((value ?? '').length < 8) {
+                              return 'Use at least 8 characters';
+                            }
+
+                            return null;
+                          },
+                        ),
+                      ),
+
+                      const SizedBox(height: 12),
+
+                      FieldLabel(
+                        'Confirm password',
+                        TextFormField(
+                          controller: _confirmPassword,
+                          enabled: !busy,
+                          obscureText: _hidePassword,
+                          autocorrect: false,
+                          enableSuggestions: false,
+                          decoration: const InputDecoration(
+                            hintText: 'Repeat new password',
+                          ),
+                          validator: (value) {
+                            if (value != _password.text) {
+                              return 'Passwords do not match';
+                            }
+
+                            return null;
+                          },
+                        ),
+                      ),
+
+                      const SizedBox(height: 8),
+
+                      TextButton(
+                        onPressed: busy ? null : _resendCode,
+                        child: const Text('Resend code'),
+                      ),
+                    ],
+
+                    if (error != null) ...[
+                      const SizedBox(height: 10),
+                      CaptionText(error, color: Colors.red),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              FullButton(
+                busy
+                    ? 'Please wait...'
+                    : _codeSent
+                    ? 'Reset password'
+                    : 'Send verification code',
+                busy ? null : _submit,
+              ),
+              FullButton(
+                'Cancel',
+                busy ? null : () => Navigator.of(context).pop(false),
+                secondary: true,
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
 }
