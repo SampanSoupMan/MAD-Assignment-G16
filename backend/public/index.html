@@ -1,0 +1,53 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bluewell Admin</title>
+<style>
+body{font:16px system-ui,sans-serif;max-width:52rem;margin:auto;padding:1rem;color:#12324a;background:#f3f9fc}
+h1{color:#086a9e}input,select,button{font:inherit;padding:.5rem;margin:.2rem}
+button{background:#086a9e;color:#fff;border:0;border-radius:4px}
+li{padding:.4rem 0;border-bottom:1px solid #cfe2ee}
+</style>
+<h1>Bluewell Admin</h1><p id="msg" role="status"></p>
+<form id="login"><input name="email" type="email" placeholder="Email" required>
+<input name="password" type="password" placeholder="Password" required><button>Log in</button></form>
+<main hidden>
+<h2>Add a facility</h2>
+<form id="add"><input name="name" placeholder="Name" required>
+<select name="category"><option>Parks</option><option>Gyms</option><option>Clinics</option></select>
+<input name="detail" placeholder="Opening hours or details">
+<input name="lat" type="number" step="any" placeholder="Latitude" required>
+<input name="lng" type="number" step="any" placeholder="Longitude" required><button>Add facility</button></form>
+<h2>Facilities</h2><ul id="places"></ul><h2>Users</h2><ul id="users"></ul>
+</main>
+<script>
+let token;
+const $ = s => document.querySelector(s);
+async function api(path, method = 'GET', body) {
+  const r = await fetch(path, { method, body: body && JSON.stringify(body),
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token } });
+  const data = r.status === 204 || r.status === 201 && path.startsWith('/admin') ? null : await r.json();
+  if (!r.ok) { $('#msg').textContent = data.error; throw new Error(data.error); }
+  return data;
+}
+function item(list, label, remove) {
+  const li = document.createElement('li'); li.textContent = label + ' ';
+  if (remove) { const b = document.createElement('button'); b.textContent = 'Delete'; b.onclick = remove; li.append(b); }
+  $(list).append(li);
+}
+async function load() {
+  const [places, users] = await Promise.all([api('/admin/places'), api('/admin/users')]);
+  $('#places').textContent = $('#users').textContent = '';
+  places.forEach(p => item('#places', `${p.name}, ${p.category} (${p.lat}, ${p.lng})`,
+    async () => { await api('/admin/places/' + p.id, 'DELETE'); load(); }));
+  users.forEach(u => item('#users', `${u.name}, ${u.email}, ${u.role}`));
+}
+$('#login').onsubmit = async e => {
+  e.preventDefault(); $('#msg').textContent = '';
+  token = (await api('/auth/login', 'POST', Object.fromEntries(new FormData(e.target)))).token;
+  await load(); $('main').hidden = false; e.target.hidden = true;
+};
+$('#add').onsubmit = async e => {
+  e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
+  await api('/admin/places', 'POST', { ...f, lat: Number(f.lat), lng: Number(f.lng) });
+  e.target.reset(); load();
+};
+</script></html>

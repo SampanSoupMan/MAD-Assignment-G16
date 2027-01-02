@@ -304,6 +304,7 @@ class WellnessViewModel extends ChangeNotifier {
   void addWater(int ml) {
     if (ml <= 0 || ml > 10000) throw ArgumentError('Enter 1–10000 mL');
     _water.insert(0, WaterEntry(ml, 'Just added'));
+    onWaterAdded?.call(_water.first);
     _changed();
   }
 
@@ -322,6 +323,7 @@ class WellnessViewModel extends ChangeNotifier {
     waterGoal = water;
     calorieGoal = calories;
     stepGoal = steps;
+    onGoalsChanged?.call();
     _changed();
   }
 
@@ -329,6 +331,7 @@ class WellnessViewModel extends ChangeNotifier {
     if (meal.name.trim().isEmpty || meal.calories < 0 || meal.calories > 100000)
       throw ArgumentError('Invalid meal');
     _meals.add(meal);
+    onMealAdded?.call(meal);
     _changed();
   }
 
@@ -400,5 +403,21 @@ class WellnessViewModel extends ChangeNotifier {
   double average(TrendMetric metric, bool month) {
     final values = series(metric, month);
     return values.reduce((a, b) => a + b) / values.length;
+  }
+  void Function(WaterEntry)? onWaterAdded;
+  void Function(MealEntry)? onMealAdded;
+  void Function()? onGoalsChanged;
+
+  void loadToday({
+    required List<WaterEntry> water,
+    required List<MealEntry> meals,
+    required List<int> goals,
+  }) {
+    _water..clear()..addAll(water);
+    _meals..clear()..addAll(meals);
+    waterGoal = goals[0];
+    calorieGoal = goals[1];
+    stepGoal = goals[2];
+    notifyListeners();
   }
 }
