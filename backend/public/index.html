@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Bluewell Admin</title>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+    <style>
+        body {
+          font: 16px system-ui, sans-serif;
+          max-width: 52rem;
+          margin: auto;
+          padding: 1rem;
+          color: #12324a;
+          background: #f3f9fc;
+        }
+
+        h1 { color: #086a9e; }
+
+        input, select, button {
+          font: inherit;
+          padding: .6rem;
+          margin: .3rem;
+        }
+
+        button {
+          background: #086a9e;
+          color: white;
+          border: 0;
+          border-radius: 4px;
+          cursor: pointer;
+        }
+
+        button:disabled { opacity: .5; }
+
+        li {
+          padding: .8rem 0;
+          border-bottom: 1px solid #cfe2ee;
+        }
+
+        section {
+          background: white;
+          padding: 1rem;
+          border-radius: 12px;
+          margin-bottom: 1rem;
+        }
+
+        .delete { background: #c0392b; }
+
+        #msg { font-weight: 500; }
+    </style>
+</head>
+<body>
+
+<h1>Bluewell Admin</h1>
+<p id="msg" role="status"></p>
+
+<section id="loginSection">
+    <h2>Administrator Login</h2>
+
+    <form id="login">
+        <input name="email" type="email"
+               placeholder="Email address" required>
+
+        <input name="password" type="password"
+               placeholder="Password" required>
+
+        <button type="submit">Log in</button>
+    </form>
+</section>
+
+<main id="dashboard" hidden>
+
+    <p id="adminEmail"></p>
+    <button id="logout">Log out</button>
+
+    <section>
+        <h2>Add a Facility</h2>
+
+        <form id="add">
+
+            <input name="name" placeholder="Facility name" required>
+
+            <select name="category">
+                <option>Parks</option>
+                <option>Gyms</option>
+                <option>Clinics</option>
+            </select>
+
+            <input name="address" placeholder="Address" required>
+
+            <input name="description" placeholder="Facility description">
+
+            <input name="latitude" type="number"
+                   step="any" min="-90" max="90"
+                   placeholder="Latitude" required>
+
+            <input name="longitude" type="number"
+                   step="any" min="-180" max="180"
+                   placeholder="Longitude" required>
+
+            <input name="source_url" type="url"
+                   placeholder="Source URL (optional)">
+
+            <p>
+                <label>
+                    <input name="verified" type="checkbox">
+                    I have verified this facility and want to publish it.
+                </label>
+            </p>
+
+            <button type="submit">Add Facility</button>
+        </form>
+    </section>
+
+    <section>
+        <h2>Manage Facilities</h2>
+        <button id="refresh">Refresh</button>
+        <ul id="places"></ul>
+    </section>
+
+</main>
+
+<script>
+    const SUPABASE_URL =
+      'https://vihlpcwayggbbpbctjuk.supabase.co';
+
+    const SUPABASE_KEY =
+      'sb_publishable_nrW8NQnKTGjjBxsbH208pg_Z9UpM---';
+
+    const client = window.supabase.createClient(
+      SUPABASE_URL,
+      SUPABASE_KEY,
+      {
+        auth: {
+          persistSession: false,
+          autoRefreshToken: true,
+          detectSessionInUrl: false
+        }
+      }
+    );
+
+    const $ = selector => document.querySelector(selector);
+
+    function message(text, error = false) {
+      $('#msg').textContent = text;
+      $('#msg').style.color = error ? '#c0392b' : '#168044';
+    }
+
+    function showLogin() {
+      $('#dashboard').hidden = true;
+      $('#loginSection').hidden = false;
+      $('#places').replaceChildren();
+      $('#adminEmail').textContent = '';
+    }
+
+    async function run(action) {
+      try {
+        await action();
+      } catch (error) {
+        message(error.message || String(error), true);
+      }
+    }
+
+    // Administrator authentication
+    $('#login').onsubmit = async event => {
+      event.preventDefault();
+
+      const form = Object.fromEntries(
+        new FormData(event.target)
+      );
+
+      const button = event.target.querySelector('button');
+      button.disabled = true;
+
+      await run(async () => {
+        message('Signing in...');
+
+        const { data, error } =
+          await client.auth.signInWithPassword({
+            email: form.email.trim(),
+            password: form.password
+          });
+
+        if (error) throw error;
+
+        // Verify administrator role.
+        const { data: role, error: roleError } =
+          await client
+            .from('admin_roles')
+            .select('role')
+            .eq('user_id', data.user.id)
+            .maybeSingle();
+
+        if (roleError || role?.role !== 'admin') {
+          await client.auth.signOut({ scope: 'local' });
+          throw new Error('Administrator access required.');
+        }
+
+        $('#adminEmail').textContent =
+          'Signed in as: ' + data.user.email;
+
+        $('#loginSection').hidden = true;
+        $('#dashboard').hidden = false;
+
+        event.target.reset();
+
+        await loadFacilities();
+
+        message('Login successful.');
+      });
+
+      button.disabled = false;
+    };
+
+    // Logout
+    $('#logout').onclick = () => run(async () => {
+      const { error } =
+        await client.auth.signOut({ scope: 'local' });
+
+      if (error) throw error;
+
+      showLogin();
+      message('Logged out successfully.');
+    });
+
+    client.auth.onAuthStateChange(event => {
+      if (event === 'SIGNED_OUT') showLogin();
+    });
+
+    // Retrieve facilities from PostgreSQL
+    async function loadFacilities() {
+      const { data, error } = await client
+        .from('facilities')
+        .select(
+          'id, name, category, address, latitude, longitude, is_active'
+        )
+        .order('name');
+
+      if (error) throw error;
+
+      $('#places').replaceChildren();
+
+      if (data.length === 0) {
+        $('#places').textContent = 'No facilities added yet.';
+        return;
+      }
+
+      data.forEach(facility => {
+        const li = document.createElement('li');
+
+        li.textContent =
+          `${facility.name} | ${facility.category} | ` +
+          `${facility.address} | ` +
+          `${facility.is_active ? 'Published' : 'Inactive'} `;
+
+        const toggle = document.createElement('button');
+
+        toggle.textContent =
+          facility.is_active ? 'Unpublish' : 'Publish';
+
+        toggle.onclick = () => run(async () => {
+          if (!facility.is_active &&
+              !confirm('Have you verified this facility?')) return;
+
+          const changes = {
+            is_active: !facility.is_active
+          };
+
+          if (!facility.is_active) {
+            changes.verified_at = new Date().toISOString();
+          }
+
+          const { error } = await client
+            .from('facilities')
+            .update(changes)
+            .eq('id', facility.id)
+            .select('id')
+            .single();
+
+          if (error) throw error;
+
+          await loadFacilities();
+          message('Facility status updated.');
+        });
+
+        const remove = document.createElement('button');
+
+        remove.textContent = 'Delete';
+        remove.className = 'delete';
+
+        remove.onclick = () => run(async () => {
+          if (!confirm(`Delete ${facility.name}?`)) return;
+
+          const { error } = await client
+            .from('facilities')
+            .delete()
+            .eq('id', facility.id)
+            .select('id')
+            .single();
+
+          if (error) throw error;
+
+          await loadFacilities();
+          message('Facility deleted.');
+        });
+
+        li.append(toggle, remove);
+        $('#places').append(li);
+      });
+    }
+
+    // Add facility
+    $('#add').onsubmit = async event => {
+      event.preventDefault();
+
+      const form = Object.fromEntries(
+        new FormData(event.target)
+      );
+
+      const verified = form.verified === 'on';
+
+      const button = event.target.querySelector('button');
+      button.disabled = true;
+
+      await run(async () => {
+        const { error } = await client
+          .from('facilities')
+          .insert({
+            name: form.name.trim(),
+            category: form.category,
+            address: form.address.trim(),
+            description: form.description.trim(),
+            latitude: Number(form.latitude),
+            longitude: Number(form.longitude),
+            source_url: form.source_url.trim() || null,
+            verified_at: verified
+              ? new Date().toISOString()
+              : null,
+            is_active: verified
+          });
+
+        if (error) throw error;
+
+        event.target.reset();
+        await loadFacilities();
+
+        message('Facility added successfully.');
+      });
+
+      button.disabled = false;
+    };
+
+    $('#refresh').onclick = () => run(loadFacilities);
+</script>
+
+</body>
+</html>
