@@ -46,6 +46,9 @@ class _BluewellAppState extends State<BluewellApp> {
         Api.logout();
       }
     });
+    Api.restore().then((name) {
+      if (name != null && mounted && !vm.signedIn) vm.restoreSession(name);
+    });
   }
 
   @override

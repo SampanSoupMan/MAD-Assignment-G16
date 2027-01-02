@@ -270,6 +270,18 @@ class WellnessViewModel extends ChangeNotifier {
     go(AppScreen.welcome);
   }
 
+  /// Opens Today for a session saved on this phone.
+  void restoreSession(String name) {
+    _resetData();
+    _water.clear();
+    _meals.clear();
+    profile = HealthProfile(name: name, birthDate: profile.birthDate);
+    signedIn = true;
+    _history.clear();
+    currentTab = AppScreen.today;
+    go(AppScreen.today);
+  }
+
   void startRegistration(String name) {
     if (name.trim().isEmpty) throw ArgumentError('Name required');
     registrationName = name.trim();
