@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 import '../model/wellness_view_model.dart';
 import 'api.dart';
 
@@ -18,6 +19,7 @@ class Sync {
       'type': m.type,
       'caloriesKcal': m.calories,
       'notes': m.notes,
+      if (m.demoPhoto.isNotEmpty) 'photoPath': m.demoPhoto,
       'loggedAt': DateTime.now().toIso8601String(),
     });
     vm.onGoalsChanged = () => _queue('PATCH', '/goals', {
@@ -47,6 +49,27 @@ class Sync {
     return jsonDecode(response.body);
   }
 
+  Future<String> _upload(String path) async {
+    final png = path.toLowerCase().endsWith('.png');
+    final request = http.MultipartRequest(
+      'POST',
+      Uri.parse('${Api.base}/meal-photos'),
+    )
+      ..headers['Authorization'] = 'Bearer ${Api.token}'
+      ..files.add(
+        await http.MultipartFile.fromPath(
+          'photo',
+          path,
+          contentType: MediaType('image', png ? 'png' : 'jpeg'),
+        ),
+      );
+    final response = await http.Response.fromStream(
+      await request.send().timeout(const Duration(seconds: 30)),
+    );
+    if (response.statusCode >= 300) throw Exception(response.body);
+    return jsonDecode(response.body)['photoId'] as String;
+  }
+
   void _queue(String method, String path, Map<String, Object?> body) {
     if (Api.token == null) return;
     _pending.add((method, path, body));
@@ -59,6 +82,11 @@ class Sync {
     try {
       while (_pending.isNotEmpty) {
         final (method, path, body) = _pending.first;
+        final photo = body['photoPath'] as String?;
+        if (photo != null) {
+          body['photoId'] = await _upload(photo);
+          body.remove('photoPath');
+        }
         await _send(method, path, body);
         if (_pending.isNotEmpty) _pending.removeAt(0);
       }
@@ -97,6 +125,7 @@ class Sync {
               type: m['type'],
               calories: m['caloriesKcal'],
               notes: m['notes'] ?? '',
+              demoPhoto: m['photoId'] == null ? '' : 'saved',
               time: _time(m['loggedAt']),
             ),
         ],
