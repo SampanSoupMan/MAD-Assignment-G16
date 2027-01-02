@@ -1,10 +1,13 @@
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 
+import '../data/api.dart';
 import '../model/wellness_view_model.dart';
 import 'design.dart';
 
@@ -79,15 +82,79 @@ class _NearbyScreenState extends State<NearbyScreen> {
   bool _permissionPermanentlyDenied = false;
   int _mapGeneration = 0;
 
+  // Facilities added in Web Admin. Sample pins are used only without a login
+  // (widget tests).
+  List<(NearbyPlace, LatLng)> _remote = [];
+  final bool _live = Api.token != null;
+  String? _loadMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_live) _loadPlaces();
+  }
+
+  Future<void> _loadPlaces() async {
+    setState(() => _loadMessage = 'Loading facilities…');
+    try {
+      final center = bluewellDefaultMapCenter;
+      final response = await http
+          .get(
+            Uri.parse(
+              '${Api.base}/places?lat=${center.latitude}&lng=${center.longitude}',
+            ),
+            headers: {'Authorization': 'Bearer ${Api.token}'},
+          )
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode != 200) throw Exception(response.body);
+      final places = [
+        for (final p in jsonDecode(response.body) as List)
+          (
+            NearbyPlace(
+              p['name'] as String,
+              p['category'] as String,
+              p['detail'] as String? ?? '',
+              0,
+              0,
+              0,
+            ),
+            LatLng((p['lat'] as num).toDouble(), (p['lng'] as num).toDouble()),
+          ),
+      ];
+      if (!mounted) return;
+      setState(() {
+        _remote = places;
+        _loadMessage = null;
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _loadMessage = 'Could not load facilities. Check the server.',
+        );
+      }
+    }
+  }
+
   // GPS is intentionally not requested automatically. The user opts in by
   // tapping "Use my current location".
   List<_MapPlace> get _places {
     final origin = _userLocation ?? bluewellDefaultMapCenter;
     final result = <_MapPlace>[];
-    for (var i = 0; i < samplePlaces.length; i++) {
-      final place = samplePlaces[i];
+    final source = _live
+        ? _remote
+        : [
+            for (var i = 0; i < samplePlaces.length; i++)
+              (
+                samplePlaces[i],
+                offsetLatLng(
+                  origin,
+                  samplePlaces[i].distance * 1000,
+                  _bearings[i],
+                ),
+              ),
+          ];
+    for (final (place, point) in source) {
       if (_filter != 'All places' && place.category != _filter) continue;
-      final point = offsetLatLng(origin, place.distance * 1000, _bearings[i]);
       result.add(
         _MapPlace(
           place: place,
@@ -148,7 +215,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
         _selected = null;
         _mapGeneration++;
         _locationMessage =
-            'Your device location is shown. Facility pins are sample locations for this front-end demo.';
+            'Your device location is shown.';
       });
     } on LocationServiceDisabledException {
       _setMessage('Location services are off. Enable GPS and try again.');
@@ -382,8 +449,8 @@ class _NearbyScreenState extends State<NearbyScreen> {
         const SizedBox(height: 10),
         CaptionText(
           _userLocation == null
-              ? 'Demo map area · Enable location to centre on your device.'
-              : 'Distances are calculated from your current GPS position. Facility pins are sample data.',
+              ? 'Default map area · Enable location to centre on your device.'
+              : 'Distances are calculated from your current GPS position.',
         ),
         const SizedBox(height: 12),
         if (_selected != null)
@@ -407,12 +474,13 @@ class _NearbyScreenState extends State<NearbyScreen> {
         CaptionText('$_filter · Sorted by distance'),
         const SizedBox(height: 8),
         const SectionTitle('Closest to you'),
+        if (_loadMessage != null) CaptionText(_loadMessage!),
         Panel(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
           child: places.isEmpty
               ? const Padding(
                   padding: EdgeInsets.all(12),
-                  child: CaptionText('No sample places in this category.'),
+                  child: CaptionText('No facilities in this category.'),
                 )
               : Column(
                   children: [
