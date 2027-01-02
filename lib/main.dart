@@ -6,6 +6,8 @@ import 'ui/auth.dart';
 import 'ui/tracking.dart';
 import 'ui/secondary.dart';
 import 'ui/nearby_map.dart' as nearby_map;
+import 'data/api.dart';
+import 'data/sync.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -23,6 +25,31 @@ class BluewellApp extends StatefulWidget {
 
 class _BluewellAppState extends State<BluewellApp> {
   late final WellnessViewModel vm = widget.viewModel ?? WellnessViewModel();
+  final _messenger = GlobalKey<ScaffoldMessengerState>();
+
+  @override
+  void initState() {
+    super.initState();
+    final sync = Sync(
+      vm,
+      (message) => _messenger.currentState?.showSnackBar(
+        SnackBar(content: Text(message)),
+      ),
+    );
+    var wasSignedIn = false;
+    vm.addListener(() {
+      final justSignedIn = vm.signedIn && !wasSignedIn;
+      wasSignedIn = vm.signedIn;
+      if (justSignedIn) sync.load();
+      if (!vm.signedIn && vm.screen == AppScreen.login) {
+        sync.clear();
+        Api.logout();
+      }
+    });
+    Api.restore().then((name) {
+      if (name != null && mounted && !vm.signedIn) vm.restoreSession(name);
+    });
+  }
 
   @override
   void dispose() {
@@ -32,6 +59,7 @@ class _BluewellAppState extends State<BluewellApp> {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
+    scaffoldMessengerKey: _messenger,
     title: 'Bluewell',
     debugShowCheckedModeBanner: false,
     theme: bluewellTheme(),

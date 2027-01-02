@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../model/wellness_view_model.dart';
 import 'design.dart';
+import 'photo_field.dart';
 
 class MetricTile extends StatelessWidget {
   const MetricTile({
@@ -77,11 +78,12 @@ class TodayScreen extends StatelessWidget {
                 child: InkWell(
                   borderRadius: BorderRadius.circular(13),
                   onTap: () {
-                    if (i != 3)
+                    if (i != 3) {
                       toast(
                         context,
                         'Only December 3 is available in this demo.',
                       );
+                    }
                   },
                   child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 9),
@@ -321,12 +323,13 @@ class _GoalsDialogState extends State<_GoalsDialog> {
       ),
       FilledButton(
         onPressed: () {
-          if (_key.currentState!.validate())
+          if (_key.currentState!.validate()) {
             Navigator.pop(context, [
               int.parse(_water.text.trim()),
               int.parse(_cal.text.trim()),
               int.parse(_steps.text.trim()),
             ]);
+          }
         },
         child: const Text('Save'),
       ),
@@ -371,8 +374,9 @@ class _WaterDialogState extends State<_WaterDialog> {
       ),
       FilledButton(
         onPressed: () {
-          if (key.currentState!.validate())
+          if (key.currentState!.validate()) {
             Navigator.pop(context, int.parse(controller.text.trim()));
+          }
         },
         child: const Text('Add'),
       ),
@@ -508,8 +512,7 @@ String mealDetails(MealEntry meal) => [
   '${meal.type} · ${meal.time}',
   '${meal.calories} kcal',
   if (meal.notes.isNotEmpty) meal.notes,
-  if (meal.demoPhoto.isNotEmpty)
-    'Sample ${meal.demoPhoto} attachment (no actual image)',
+  if (meal.demoPhoto.isNotEmpty) 'Photo attached',
 ].join('\n');
 
 class MealsScreen extends StatelessWidget {
@@ -575,7 +578,7 @@ class MealsScreen extends StatelessWidget {
                 iconBg: mealTint(meal.type),
                 title: meal.name,
                 subtitle:
-                    '${meal.type} · ${meal.time}${meal.demoPhoto.isEmpty ? '' : ' · Demo photo'}',
+                    '${meal.type} · ${meal.time}${meal.demoPhoto.isEmpty ? '' : ' · Photo'}',
                 trailing: Text(
                   '${comma(meal.calories)} kcal',
                   style: const TextStyle(
@@ -646,41 +649,6 @@ class _LogMealScreenState extends State<LogMealScreen> {
     _cal.dispose();
     _notes.dispose();
     super.dispose();
-  }
-
-  Future<void> pickPhoto() async {
-    final selected = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Add a meal photo'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const CaptionText(
-              'Choose a photo source to preview a sample attachment. Camera and library access are not connected.',
-            ),
-            const SizedBox(height: 10),
-            ActionRow(
-              icon: Icons.camera_alt_outlined,
-              title: 'Camera',
-              onTap: () => Navigator.pop(ctx, 'Camera'),
-            ),
-            ActionRow(
-              icon: Icons.photo_library_outlined,
-              title: 'Photo library',
-              onTap: () => Navigator.pop(ctx, 'Photo library'),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-        ],
-      ),
-    );
-    if (mounted && selected != null) setState(() => photo = selected);
   }
 
   void save() {
@@ -807,29 +775,10 @@ class _LogMealScreenState extends State<LogMealScreen> {
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
         child: Column(
           children: [
-            ActionRow(
-              icon: Icons.camera_alt_outlined,
-              title: photo.isEmpty
-                  ? 'Add a photo'
-                  : 'Sample attachment: $photo',
-              subtitle: 'Optional · camera or photo library (demo)',
-              onTap: pickPhoto,
+            PhotoField(
+              path: photo,
+              onChanged: (p) => setState(() => photo = p),
             ),
-            if (photo.isNotEmpty)
-              Row(
-                children: [
-                  const IconTile(Icons.image_outlined, size: 50),
-                  const SizedBox(width: 10),
-                  const Expanded(
-                    child: CaptionText('Placeholder preview only'),
-                  ),
-                  IconButton(
-                    tooltip: 'Remove attachment',
-                    onPressed: () => setState(() => photo = ''),
-                    icon: const Icon(Icons.close),
-                  ),
-                ],
-              ),
           ],
         ),
       ),

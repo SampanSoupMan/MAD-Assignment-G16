@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../model/wellness_view_model.dart';
 import 'design.dart';
+import '../data/api.dart';
 
 class BrandHero extends StatelessWidget {
   const BrandHero({super.key, required this.tagline, this.big = false});
@@ -105,13 +106,29 @@ class _AccountScreenState extends State<AccountScreen> {
     super.dispose();
   }
 
-  void submit() {
-    if (!_form.currentState!.validate()) return;
+  bool _busy = false;
+
+  Future<void> submit() async {
+    if (_busy || !_form.currentState!.validate()) return;
     FocusScope.of(context).unfocus();
-    if (widget.register) {
-      widget.vm.startRegistration(_name.text);
-    } else {
-      widget.vm.demoSignIn();
+    _busy = true;
+    final messenger = ScaffoldMessenger.of(context);
+    final email = _email.text.trim();
+    try {
+      if (widget.register) {
+        await Api.register(_name.text.trim(), email, _pass.text);
+        widget.vm.startRegistration(_name.text);
+      } else {
+        final name = await Api.login(email, _pass.text);
+        widget.vm.demoSignIn();
+        widget.vm.updateProfile(
+          HealthProfile(name: name, birthDate: widget.vm.profile.birthDate),
+        );
+      }
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('$e')));
+    } finally {
+      _busy = false;
     }
   }
 
